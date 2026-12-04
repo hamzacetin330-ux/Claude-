@@ -1,0 +1,40 @@
+name: Diagnose downloads
+
+# Runs the installer's page reader against the real downloads page and test-
+# downloads the "Base scripts" and "Resource updates" mirrors, checking md5.
+on:
+  push:
+    paths:
+      - 'tools/**'
+      - '.github/workflows/diagnose-downloads.yml'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Save the downloads page
+        run: |
+          curl -sSL -A "Mozilla/5.0 (Linux; Android 14)" -o page.html https://umineko-project.org/en/downloads/
+          ls -la page.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: downloads-page
+          path: page.html
+      - name: What the installer finds
+        run: |
+          M=https://repo1.maven.org/maven2
+          curl -sSfLO $M/org/jsoup/jsoup/1.18.1/jsoup-1.18.1.jar
+          curl -sSfLO $M/org/json/json/20240303/json-20240303.jar
+          CP=jsoup-1.18.1.jar:json-20240303.jar
+          mkdir out
+          javac -d out -cp $CP app/src/main/java/org/umineko/installer/Item.java \
+            app/src/main/java/org/umineko/installer/LinkScraper.java tools/DumpItems.java
+          java -cp out:$CP DumpItems https://umineko-project.org/en/downloads/ | tee items.jsonl
+      - name: Test-download scripts and resource updates
+        run: python3 tools/check_downloads.py "script|update" < items.jsonl
